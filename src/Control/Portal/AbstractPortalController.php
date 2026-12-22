@@ -16,6 +16,7 @@ use SilverStripe\ORM\FieldType\DBField;
 use SilverStripe\ORM\FieldType\DBHTMLText;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\SecurityToken;
+use YouWillLikeIT\CareHome\Security\CareHomePermissions;
 use YouWillLikeIT\CareHome\Security\PortalAuthenticator;
 use YouWillLikeIT\CareHome\Service\AuditContext;
 use YouWillLikeIT\CareHome\View\ViteAssets;
@@ -141,6 +142,13 @@ abstract class AbstractPortalController extends Controller
     public function PortalNavLinks(): ArrayList
     {
         $links = ArrayList::create();
+        $worker = $this->currentWorker();
+        if ($worker && !$this instanceof Admin\AdminPortalController && CareHomePermissions::hasAnyAdminArea($worker)) {
+            $links->push(ArrayData::create([
+                'Title' => _t(__CLASS__ . '.ADMIN', 'Administracija'),
+                'Link' => Admin\AdminPortalController::singleton()->Link(),
+            ]));
+        }
         $this->extend('updatePortalNavLinks', $links);
 
         return $links;

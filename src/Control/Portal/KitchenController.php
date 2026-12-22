@@ -129,16 +129,16 @@ class KitchenController extends AbstractPortalController
         $result = PortalAuthenticator::singleton()->attempt(
             $request,
             (string) $request->postVar('pin'),
-            [$this->permissionCode(), CareHomePermissions::PORTAL]
+            AreaLinks::codesStartingWith($this->permissionCode())
         );
         if ($result['error']) {
             $this->flash('error', $result['error']);
+
+            return $this->redirect($this->Link());
         }
 
-        // care worker PIN entered here: continue in the worker portal
-        return $this->redirect($result['area'] === CareHomePermissions::PORTAL
-            ? PortalController::singleton()->Link()
-            : $this->Link());
+        // e.g. a care worker PIN entered here continues in the worker portal
+        return $this->redirect(AreaLinks::forCode($result['area']));
     }
 
     public function logout(HTTPRequest $request): HTTPResponse

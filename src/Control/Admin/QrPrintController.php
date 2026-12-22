@@ -18,6 +18,9 @@ use YouWillLikeIT\CareHome\Model\Facility\FacilityBed;
 use YouWillLikeIT\CareHome\Model\Facility\FacilityRoom;
 use YouWillLikeIT\CareHome\Model\Facility\FacilityZone;
 use YouWillLikeIT\CareHome\Security\CareHomePermissions;
+use YouWillLikeIT\CareHome\Control\Portal\Admin\AdminPortalController;
+use YouWillLikeIT\CareHome\Service\AuditContext;
+use YouWillLikeIT\CareHome\Security\PortalAuthenticator;
 use YouWillLikeIT\CareHome\Service\QrCodeService;
 use YouWillLikeIT\CareHome\Service\ZoneScope;
 
@@ -46,10 +49,24 @@ class QrPrintController extends Controller
         parent::init();
         HTTPCacheControlMiddleware::singleton()->disableCache(true);
 
+        // CMS user with the permission, or a frontend admin (PIN + password step-up)
         $member = Security::getCurrentUser();
-        if (!$member || !CareHomePermissions::check(CareHomePermissions::ADMIN, $member)) {
-            Security::permissionFailure($this);
+        if ($member && CareHomePermissions::check(CareHomePermissions::ADMIN, $member)) {
+            return;
         }
+        $portalAdmin = PortalAuthenticator::singleton()->elevatedMember($this->getRequest(), CareHomePermissions::ADMIN);
+        if ($portalAdmin) {
+            AuditContext::singleton()->setChannel(AuditContext::CHANNEL_PORTAL)->setActor($portalAdmin);
+
+            return;
+        }
+        if (!$member && PortalAuthenticator::singleton()->currentAdmin($this->getRequest())) {
+            // PIN session without (or with expired) password step-up: confirm it in the admin area
+            $this->redirect(AdminPortalController::singleton()->Link());
+
+            return;
+        }
+        Security::permissionFailure($this);
     }
 
     public function bed(HTTPRequest $request): DBHTMLText

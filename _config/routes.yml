@@ -6,6 +6,8 @@ After:
 ---
 SilverStripe\Control\Director:
   rules:
+    # must stay before 'portal': Director matches rules in order and by prefix
+    'portal/admin': YouWillLikeIT\CareHome\Control\Portal\Admin\AdminPortalController
     'portal': YouWillLikeIT\CareHome\Control\Portal\PortalController
     'kuhinja': YouWillLikeIT\CareHome\Control\Portal\KitchenController
     'carehome-report': YouWillLikeIT\CareHome\Control\Admin\MedicalReportController

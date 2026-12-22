@@ -70,7 +70,7 @@ Radnici (PIN radi samo ako je `CAREHOME_PIN_PEPPER` postavljen):
 | Jasmina Kurtović | Kuhinja | 5813 | – |
 | Demo Administrator | Administrator | 7924 | sve |
 
-Demo radnici nemaju lozinku za CMS. Ako neki od ovih PIN-ova već koristi postojeći korisnik, demo radnik se kreira bez PIN-a, a task to ispiše.
+Demo administrator dobija nasumičnu lozinku pri svakom pokretanju seeda; task je ispiše. Ostali demo radnici nemaju lozinku. Ako neki od ovih PIN-ova već koristi postojeći korisnik, demo radnik se kreira bez PIN-a, a task to ispiše.
 
 Zadaci iza uobičajenog horizonta od 7 dana ostaju kakvi su generisani. Dnevni cron ih ažurira tek kad uđu u prozor od 7 dana.
 
@@ -91,6 +91,40 @@ Superadmin je član sa core `ADMIN` pravom. Samo on uređuje definicije vitalnih
 PIN prijava nikad ne otvara CMS sesiju. Sesija portala ističe nakon 2 h neaktivnosti, a najkasnije nakon 14 h.
 
 **Zone**: radnik vidi štićenike u dodijeljenim zonama i svim njihovim podzonama. Administrator vidi sve.
+
+## Administracija na frontendu (`/portal/admin`)
+
+Administracija radi i kroz portal, bez CMS-a. Prikazuju se samo dijelovi za koje korisnik ima pravo:
+
+| Dio | Pravo |
+|---|---|
+| Štićenici (prijem, krevet, status, odsustvo, otpust, fotografija, terapija, globalni zadaci) | `CAREHOME_ADMIN` |
+| Smještaj (zgrade, zone, sobe, kreveti, QR oznake) | `CAREHOME_ADMIN` |
+| Globalni zadaci | `CAREHOME_ADMIN` |
+| Jelovnik i dijetetske oznake | `CAREHOME_ADMIN` |
+| Radnici (uloga, PIN, lozinka, zone, prijava) | `CAREHOME_ADMIN` |
+| Ljekarski izvještaji (PDF) | `CAREHOME_REPORTS` |
+| Audit log | `CAREHOME_AUDIT` |
+
+**Prijava u dva koraka.** Korisnik se prijavi PIN-om (na `/portal`, `/kuhinja` ili `/portal/admin`), a za administraciju još i svojom lozinkom. Potvrda lozinkom vrijedi dok radi i ističe nakon 30 minuta neaktivnosti (`PortalAuthenticator.admin_idle_timeout`). „Zaključaj“ gasi potvrdu, a PIN prijava ostaje. Pogrešne lozinke se broje u Silverstripe zaključavanje naloga i u IP ograničenje.
+
+Lozinku postavlja administrator u dijelu „Radnici“ ili u CMS-u. Bez lozinke nema pristupa administraciji.
+
+**Zaštita naloga.** CareHome administrator ne može uređivati superadministratore (core `ADMIN`) niti naloge sa pravima iz drugih grupa; ti nalozi se uređuju samo u CMS-u. Uloga dodjeljuje samo grupe modula. Administrator ne može sebi oduzeti ulogu niti isključiti vlastitu prijavu.
+
+**Terapija „od datuma“.** U uređivanju postojećeg individualnog zadatka polje „Promjena važi od“ završava dosadašnji zadatak dan ranije i otvara novi od tog datuma. Historija ostaje tačna. Bez datuma izmjena važi odmah.
+
+**Napomene pri prijemu** se u frontendu uređuju kao običan tekst i čuvaju se escapovane (HTML iz textarea se ne prihvata).
+
+CMS sekcije modula ostaju kao rezerva. Definicije vitalnih parametara uređuje samo superadmin u CMS-u.
+
+Dodatni moduli mogu registrovati svoje sekcije:
+
+```yaml
+YouWillLikeIT\CareHome\Control\Portal\Admin\AdminPortalController:
+  sections:
+    roster: App\Admin\RosterSection   # extends AdminSection
+```
 
 ## Ključna pravila
 
@@ -190,6 +224,7 @@ Zatim prevedite `lang/en.yml` i postavite locale instalacije.
 | `/portal/bed/{hash}` | Cilj QR koda kreveta |
 | `/portal/patient/{id}` | Profil, checklista, 7 dana, napomene, obrok |
 | `/portal/handover` | Primopredaja smjene (kritične napomene smjene, po zoni) |
+| `/portal/admin` | Administracija po pravima (PIN + lozinka) |
 | `/kuhinja` | Zbirni pregled (`?range=today\|tomorrow\|week`, `&print=1`) |
 | `/carehome-report/form/{id}` | Ljekarski PDF, proizvoljan period (pravo `CAREHOME_REPORTS`) |
 | `/carehome-qr/{bed\|room\|zone}/{id}` | Štampa QR oznaka |

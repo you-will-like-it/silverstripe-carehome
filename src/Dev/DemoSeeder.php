@@ -312,7 +312,24 @@ class DemoSeeder
                 $member->AssignedZones()->add($this->zones[$zoneKey]);
             }
             $this->workers[$key] = $member;
-            $lines[] = sprintf('  %-22s %-14s PIN %s', "$first $last", MemberCareExtension::roleOptions()[$role], $pinSet ? $pin : '—');
+
+            // administrators also need a password for the frontend administration (step-up)
+            $password = '';
+            if ($role === MemberCareExtension::ROLE_ADMIN) {
+                $password = self::demoPassword();
+                $result = $member->changePassword($password);
+                if (!$result->isValid()) {
+                    $this->log[] = 'UPOZORENJE: lozinka za demo administratora nije prihvaćena: ' . implode(' ', array_column($result->getMessages(), 'message'));
+                    $password = '';
+                }
+            }
+            $lines[] = sprintf(
+                '  %-22s %-14s PIN %s%s',
+                "$first $last",
+                MemberCareExtension::roleOptions()[$role],
+                $pinSet ? $pin : '—',
+                $password !== '' ? '   lozinka ' . $password : ''
+            );
         }
         $this->log[] = 'Radnici:';
         array_push($this->log, ...$lines);
@@ -938,6 +955,20 @@ class DemoSeeder
         DemoSeedRecord::register($record);
 
         return $record;
+    }
+
+    /**
+     * Random demo password (new on every seed run), meets the usual strength rules.
+     */
+    private static function demoPassword(): string
+    {
+        $alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $password = 'Demo-';
+        for ($i = 0; $i < 10; $i++) {
+            $password .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        }
+
+        return $password . random_int(10, 99);
     }
 
     /**

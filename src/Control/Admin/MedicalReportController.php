@@ -15,6 +15,9 @@ use SilverStripe\Security\Security;
 use YouWillLikeIT\CareHome\Model\Audit\AuditLogEntry;
 use YouWillLikeIT\CareHome\Model\Patient\Patient;
 use YouWillLikeIT\CareHome\Security\CareHomePermissions;
+use YouWillLikeIT\CareHome\Control\Portal\Admin\AdminPortalController;
+use YouWillLikeIT\CareHome\Service\AuditContext;
+use YouWillLikeIT\CareHome\Security\PortalAuthenticator;
 use YouWillLikeIT\CareHome\Service\AuditLogger;
 use YouWillLikeIT\CareHome\Service\Clock;
 use YouWillLikeIT\CareHome\Service\MedicalReportService;
@@ -40,6 +43,12 @@ class MedicalReportController extends Controller
         return Controller::join_links(Director::baseURL(), static::config()->get('url_segment'), 'form', $patientId);
     }
 
+    /** PDF URL without query (for a GET form with from/to fields). */
+    public static function pdfAction(int $patientId): string
+    {
+        return Controller::join_links(Director::baseURL(), static::config()->get('url_segment'), 'pdf', $patientId);
+    }
+
     public static function pdfLinkForDays(int $patientId, int $days): string
     {
         $clock = Clock::singleton();
@@ -60,10 +69,24 @@ class MedicalReportController extends Controller
         parent::init();
         HTTPCacheControlMiddleware::singleton()->disableCache(true);
 
+        // CMS user with the permission, or a frontend admin (PIN + password step-up)
         $member = Security::getCurrentUser();
-        if (!$member || !CareHomePermissions::check(CareHomePermissions::REPORTS, $member)) {
-            Security::permissionFailure($this);
+        if ($member && CareHomePermissions::check(CareHomePermissions::REPORTS, $member)) {
+            return;
         }
+        $portalAdmin = PortalAuthenticator::singleton()->elevatedMember($this->getRequest(), CareHomePermissions::REPORTS);
+        if ($portalAdmin) {
+            AuditContext::singleton()->setChannel(AuditContext::CHANNEL_PORTAL)->setActor($portalAdmin);
+
+            return;
+        }
+        if (!$member && PortalAuthenticator::singleton()->currentAdmin($this->getRequest())) {
+            // PIN session without (or with expired) password step-up: confirm it in the admin area
+            $this->redirect(AdminPortalController::singleton()->Link());
+
+            return;
+        }
+        Security::permissionFailure($this);
     }
 
     public function form(HTTPRequest $request): DBHTMLText

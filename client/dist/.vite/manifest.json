@@ -1,6 +1,6 @@
 {
   "client/src/portal.js": {
-    "file": "assets/portal-BYd_tQ9f.js",
+    "file": "assets/portal-A2G5tNBv.js",
     "name": "portal",
     "src": "client/src/portal.js",
     "isEntry": true,
@@ -8,7 +8,7 @@
       "node_modules/html5-qrcode/esm/index.js"
     ],
     "css": [
-      "assets/portal-CcIZ-_8v.css"
+      "assets/portal-BRJPYp3c.css"
     ]
   },
   "node_modules/html5-qrcode/esm/index.js": {
