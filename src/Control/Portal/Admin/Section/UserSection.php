@@ -132,15 +132,17 @@ class UserSection extends AdminSection
         ) {
             $form->addError('WorkerRole', _t(__CLASS__ . '.SELF_ROLE', 'Ne možete sebi oduzeti ulogu administratora.'));
         }
-        if ($self && empty($data['PortalEnabled'])) {
-            $form->addError('PortalEnabled', _t(__CLASS__ . '.SELF_DISABLE', 'Ne možete isključiti vlastitu prijavu.'));
+        $isAdminRole = ($data['WorkerRole'] ?? null) === MemberCareExtension::ROLE_ADMIN;
+        if ($isAdminRole && trim((string) ($data['Email'] ?? '')) === '') {
+            $form->addError('Email', _t(__CLASS__ . '.ADMIN_NEEDS_EMAIL', 'Administrator se prijavljuje e-mailom: e-mail je obavezan.'));
         }
         $password = (string) ($data['NewPassword'] ?? '');
         if ($password !== '' && $password !== (string) ($data['NewPasswordConfirm'] ?? '')) {
             $form->addError('NewPasswordConfirm', _t(__CLASS__ . '.PASSWORD_MISMATCH', 'Lozinke se ne podudaraju.'));
         }
-        if (($data['WorkerRole'] ?? null) === MemberCareExtension::ROLE_ADMIN && $password === '' && !$member->isInDB()) {
-            $form->addError('NewPassword', _t(__CLASS__ . '.ADMIN_NEEDS_PASSWORD', 'Administrator treba lozinku za pristup administraciji.'));
+        $becomesAdmin = $isAdminRole && $member->WorkerRole !== MemberCareExtension::ROLE_ADMIN;
+        if ($isAdminRole && $password === '' && (!$member->isInDB() || $becomesAdmin)) {
+            $form->addError('NewPassword', _t(__CLASS__ . '.ADMIN_NEEDS_PASSWORD', 'Administrator treba lozinku za prijavu na /uprava.'));
         }
 
         $member->FirstName = $data['FirstName'];
@@ -198,20 +200,23 @@ class UserSection extends AdminSection
             ->add('FirstName', _t(__CLASS__ . '.FIRSTNAME', 'Ime'), 'text', ['required' => true])
             ->add('Surname', _t(__CLASS__ . '.SURNAME', 'Prezime'))
             ->add('Email', _t(__CLASS__ . '.EMAIL', 'E-mail'), 'email', [
-                'description' => _t(__CLASS__ . '.EMAIL_DESC', 'Opcionalno za njegovatelje i kuhinju; potrebno za prijavu u CMS.'),
+                'description' => _t(__CLASS__ . '.EMAIL_DESC', 'Obavezno za administratore (prijava na /uprava); opcionalno za njegovatelje i kuhinju.'),
             ])
             ->heading(_t(__CLASS__ . '.H_ACCESS', 'Pristup'))
             ->add('WorkerRole', _t(__CLASS__ . '.ROLE', 'Uloga'), 'select', [
                 'options' => MemberCareExtension::roleOptions(),
                 'required' => true,
-                'description' => _t(__CLASS__ . '.ROLE_DESC', 'Uloga postavlja grupu: njegovatelj → portal, kuhinja → kuhinja, administrator → portal, kuhinja i administracija.'),
+                'description' => _t(__CLASS__ . '.ROLE_DESC', 'Njegovatelj → portal (PIN), kuhinja → kuhinja (PIN), administrator → uprava (e-mail + lozinka).'),
             ])
-            ->add('PortalEnabled', _t(__CLASS__ . '.PORTAL_ENABLED', 'PIN prijava dozvoljena'), 'checkbox')
+            ->add('PortalEnabled', _t(__CLASS__ . '.PORTAL_ENABLED', 'PIN prijava dozvoljena'), 'checkbox', [
+                'description' => _t(__CLASS__ . '.PORTAL_ENABLED_DESC', 'Samo za njegovatelje i kuhinju.'),
+            ])
             ->add('NewWorkerPin', $hasPin ? _t(__CLASS__ . '.NEW_PIN', 'Novi PIN') : _t(__CLASS__ . '.PIN', 'PIN'), 'password', [
                 'attrs' => ['inputmode' => 'numeric', 'autocomplete' => 'new-password'],
-                'description' => $hasPin
+                'description' => ($hasPin
                     ? _t(__CLASS__ . '.PIN_SET', 'PIN je postavljen. Prazno = bez promjene. 4–6 cifara, jedinstven.')
-                    : _t(__CLASS__ . '.PIN_NOT_SET', 'PIN nije postavljen. 4–6 cifara, jedinstven po radniku.'),
+                    : _t(__CLASS__ . '.PIN_NOT_SET', 'PIN nije postavljen. 4–6 cifara, jedinstven po radniku.'))
+                    . ' ' . _t(__CLASS__ . '.PIN_WORKERS', 'Administratori nemaju PIN.'),
             ]);
         if ($hasPin) {
             $form->add('RemoveWorkerPin', _t(__CLASS__ . '.REMOVE_PIN', 'Ukloni PIN'), 'checkbox');
@@ -221,9 +226,9 @@ class UserSection extends AdminSection
         }
 
         return $form
-            ->add('NewPassword', _t(__CLASS__ . '.PASSWORD', 'Lozinka (za administraciju i CMS)'), 'password', [
+            ->add('NewPassword', _t(__CLASS__ . '.PASSWORD', 'Lozinka (uprava i CMS)'), 'password', [
                 'attrs' => ['autocomplete' => 'new-password'],
-                'description' => _t(__CLASS__ . '.PASSWORD_DESC', 'Potrebna samo administratorima. Prazno = bez promjene.'),
+                'description' => _t(__CLASS__ . '.PASSWORD_DESC', 'Potrebna administratorima. Prazno = bez promjene.'),
             ])
             ->add('NewPasswordConfirm', _t(__CLASS__ . '.PASSWORD_CONFIRM', 'Ponovite lozinku'), 'password', ['attrs' => ['autocomplete' => 'new-password']])
             ->heading(_t(__CLASS__ . '.H_ZONES', 'Zone'))

@@ -22,6 +22,7 @@ class AuditContext
     public const string CHANNEL_CMS = 'cms';
     public const string CHANNEL_PORTAL = 'portal';
     public const string CHANNEL_KITCHEN = 'kitchen';
+    public const string CHANNEL_ADMIN = 'uprava';
     public const string CHANNEL_CLI = 'cli';
     public const string CHANNEL_SYSTEM = 'system';
 

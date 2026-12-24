@@ -139,6 +139,7 @@ class AuditSection extends AdminSection
             AuditContext::CHANNEL_CMS => 'CMS',
             AuditContext::CHANNEL_PORTAL => _t(__CLASS__ . '.CH_PORTAL', 'Portal'),
             AuditContext::CHANNEL_KITCHEN => _t(__CLASS__ . '.CH_KITCHEN', 'Kuhinja'),
+            AuditContext::CHANNEL_ADMIN => _t(__CLASS__ . '.CH_ADMIN', 'Uprava'),
             AuditContext::CHANNEL_CLI => 'CLI',
             AuditContext::CHANNEL_SYSTEM => _t(__CLASS__ . '.CH_SYSTEM', 'Sistem'),
         ];

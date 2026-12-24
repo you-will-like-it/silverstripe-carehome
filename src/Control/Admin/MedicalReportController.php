@@ -16,8 +16,6 @@ use YouWillLikeIT\CareHome\Model\Audit\AuditLogEntry;
 use YouWillLikeIT\CareHome\Model\Patient\Patient;
 use YouWillLikeIT\CareHome\Security\CareHomePermissions;
 use YouWillLikeIT\CareHome\Control\Portal\Admin\AdminPortalController;
-use YouWillLikeIT\CareHome\Service\AuditContext;
-use YouWillLikeIT\CareHome\Security\PortalAuthenticator;
 use YouWillLikeIT\CareHome\Service\AuditLogger;
 use YouWillLikeIT\CareHome\Service\Clock;
 use YouWillLikeIT\CareHome\Service\MedicalReportService;
@@ -69,20 +67,14 @@ class MedicalReportController extends Controller
         parent::init();
         HTTPCacheControlMiddleware::singleton()->disableCache(true);
 
-        // CMS user with the permission, or a frontend admin (PIN + password step-up)
+        // signed in with e-mail + password (/uprava or CMS)
         $member = Security::getCurrentUser();
         if ($member && CareHomePermissions::check(CareHomePermissions::REPORTS, $member)) {
             return;
         }
-        $portalAdmin = PortalAuthenticator::singleton()->elevatedMember($this->getRequest(), CareHomePermissions::REPORTS);
-        if ($portalAdmin) {
-            AuditContext::singleton()->setChannel(AuditContext::CHANNEL_PORTAL)->setActor($portalAdmin);
-
-            return;
-        }
-        if (!$member && PortalAuthenticator::singleton()->currentAdmin($this->getRequest())) {
-            // PIN session without (or with expired) password step-up: confirm it in the admin area
-            $this->redirect(AdminPortalController::singleton()->Link());
+        if (!$member) {
+            $back = Director::baseURL() . ltrim((string) $this->getRequest()->getURL(true), '/');
+            $this->redirect(AdminPortalController::singleton()->Link() . '?BackURL=' . rawurlencode($back));
 
             return;
         }

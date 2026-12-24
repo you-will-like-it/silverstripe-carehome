@@ -30,10 +30,10 @@ final class CareHomePermissions implements PermissionProvider
     /** Read the audit log */
     public const string AUDIT = 'CAREHOME_AUDIT';
 
-    /** Areas reachable with a PIN login, in default redirect priority. */
-    public const array PIN_AREAS = [self::PORTAL, self::KITCHEN, self::ADMIN, self::REPORTS, self::AUDIT];
+    /** Areas reachable with a PIN login (workers only), in default redirect priority. */
+    public const array PIN_AREAS = [self::PORTAL, self::KITCHEN];
 
-    /** Codes that open the frontend administration (/portal/admin), each for its own sections. */
+    /** Codes that open the frontend administration (/uprava, e-mail + password), each for its own sections. */
     public const array ADMIN_AREAS = [self::ADMIN, self::REPORTS, self::AUDIT];
 
     /** Group codes created by the module */
@@ -72,6 +72,14 @@ final class CareHomePermissions implements PermissionProvider
     public static function check(string $code, ?Member $member = null): bool
     {
         return (bool) Permission::checkMember($member, $code);
+    }
+
+    /**
+     * Administrators sign in with e-mail + password (like the CMS), never with a PIN.
+     */
+    public static function usesPasswordLogin(?Member $member): bool
+    {
+        return $member !== null && (self::isSuperAdmin($member) || self::hasAnyAdminArea($member));
     }
 
     public static function hasAnyAdminArea(?Member $member = null): bool

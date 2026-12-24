@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace YouWillLikeIT\CareHome\Control\Portal;
 
-use YouWillLikeIT\CareHome\Control\Portal\Admin\AdminPortalController;
 use YouWillLikeIT\CareHome\Security\CareHomePermissions;
 
 /**
- * Where a PIN login lands, per permission area.
+ * Where a PIN login lands, per permission area (workers only; admins use /uprava).
  */
 final class AreaLinks
 {
@@ -16,8 +15,6 @@ final class AreaLinks
     {
         return match ($code) {
             CareHomePermissions::KITCHEN => KitchenController::singleton()->Link(),
-            CareHomePermissions::ADMIN, CareHomePermissions::REPORTS, CareHomePermissions::AUDIT
-                => AdminPortalController::singleton()->Link(),
             default => PortalController::singleton()->Link(),
         };
     }

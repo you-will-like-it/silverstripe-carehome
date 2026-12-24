@@ -12,8 +12,6 @@ use SilverStripe\Model\ArrayData;
 use SilverStripe\Model\List\ArrayList;
 use SilverStripe\ORM\FieldType\DBField;
 use SilverStripe\ORM\FieldType\DBHTMLText;
-use SilverStripe\Security\Member;
-use SilverStripe\Security\Security;
 use YouWillLikeIT\CareHome\Security\CareHomePermissions;
 use YouWillLikeIT\CareHome\Security\PortalAuthenticator;
 use YouWillLikeIT\CareHome\Service\AuditContext;
@@ -57,26 +55,6 @@ class KitchenController extends AbstractPortalController
     public static function printLink(string $range): string
     {
         return Controller::join_links(Director::baseURL(), static::config()->get('url_segment'), '?range=' . rawurlencode($range) . '&print=1');
-    }
-
-    /**
-     * CMS users with the kitchen permission do not need a PIN.
-     */
-    public function currentWorker(): ?Member
-    {
-        $cmsUser = Security::getCurrentUser();
-        if ($cmsUser && CareHomePermissions::check(CareHomePermissions::KITCHEN, $cmsUser)) {
-            return $cmsUser;
-        }
-
-        return parent::currentWorker();
-    }
-
-    public function IsCmsSession(): bool
-    {
-        $cmsUser = Security::getCurrentUser();
-
-        return $cmsUser !== null && CareHomePermissions::check(CareHomePermissions::KITCHEN, $cmsUser);
     }
 
     public function index(HTTPRequest $request): DBHTMLText
@@ -144,7 +122,7 @@ class KitchenController extends AbstractPortalController
     public function logout(HTTPRequest $request): HTTPResponse
     {
         $this->assertPostWithToken($request, $this->Link());
-        PortalAuthenticator::singleton()->logout($request, parent::currentWorker(), $this->permissionCode());
+        PortalAuthenticator::singleton()->logout($request, $this->currentWorker(), $this->permissionCode());
 
         return $this->redirect($this->Link());
     }

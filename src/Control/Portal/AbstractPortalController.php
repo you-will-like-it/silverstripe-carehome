@@ -15,6 +15,7 @@ use SilverStripe\Model\List\ArrayList;
 use SilverStripe\ORM\FieldType\DBField;
 use SilverStripe\ORM\FieldType\DBHTMLText;
 use SilverStripe\Security\Member;
+use SilverStripe\Security\Security;
 use SilverStripe\Security\SecurityToken;
 use YouWillLikeIT\CareHome\Security\CareHomePermissions;
 use YouWillLikeIT\CareHome\Security\PortalAuthenticator;
@@ -55,14 +56,34 @@ abstract class AbstractPortalController extends Controller
         }
     }
 
+    /**
+     * PIN-signed-in worker, or a member signed in with e-mail + password (CMS / /uprava) who holds
+     * this area's permission, e.g. an administrator checking the portal on a desktop.
+     */
     public function currentWorker(): ?Member
     {
         if (!$this->workerResolved) {
-            $this->worker = PortalAuthenticator::singleton()->currentWorker($this->getRequest(), $this->permissionCode());
+            $cmsUser = Security::getCurrentUser();
+            $this->worker = $cmsUser && CareHomePermissions::check($this->permissionCode(), $cmsUser)
+                ? $cmsUser
+                : PortalAuthenticator::singleton()->currentWorker($this->getRequest(), $this->permissionCode());
             $this->workerResolved = true;
         }
 
         return $this->worker;
+    }
+
+    /** Signed in through the CMS session (logout happens there, not via the PIN logout). */
+    public function IsCmsSession(): bool
+    {
+        $cmsUser = Security::getCurrentUser();
+
+        return $cmsUser !== null && CareHomePermissions::check($this->permissionCode(), $cmsUser);
+    }
+
+    public function AdminLoginLink(): string
+    {
+        return Admin\AdminPortalController::singleton()->Link();
     }
 
     protected function requireWorker(): Member|HTTPResponse

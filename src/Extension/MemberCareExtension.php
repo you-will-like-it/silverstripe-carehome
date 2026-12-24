@@ -129,7 +129,7 @@ class MemberCareExtension extends Extension
                 ->setAttribute('autocomplete', 'new-password')
                 ->setDescription(_t(
                     __CLASS__ . '.NEW_PIN_DESC',
-                    '4–6 cifara, jedinstven po radniku. Prazno = bez promjene.'
+                    'Samo za njegovatelje i kuhinju: 4–6 cifara, jedinstven po radniku. Prazno = bez promjene. Administratori se prijavljuju e-mailom i lozinkom.'
                 )),
             CheckboxField::create('RemoveWorkerPin', _t(__CLASS__ . '.REMOVE_PIN', 'Ukloni PIN')),
             ListboxField::create('AssignedZones', _t(__CLASS__ . '.ZONES', 'Dodijeljene zone'), $zones)
@@ -152,6 +152,16 @@ class MemberCareExtension extends Extension
         }
 
         if ($pin === '') {
+            return;
+        }
+
+        // administrators sign in with e-mail + password at /uprava; PINs are for workers only
+        if ((string) $owner->WorkerRole === self::ROLE_ADMIN) {
+            $result->addFieldError('NewWorkerPin', _t(
+                __CLASS__ . '.ADMIN_NO_PIN',
+                'Administratori nemaju PIN: prijavljuju se e-mailom i lozinkom na /uprava.'
+            ));
+
             return;
         }
 
@@ -191,7 +201,9 @@ class MemberCareExtension extends Extension
         }
         $pin = trim((string) $owner->getField('NewWorkerPin'));
 
-        if ($pin !== '') {
+        if ((string) $owner->WorkerRole === self::ROLE_ADMIN) {
+            $owner->WorkerPinLookup = null;
+        } elseif ($pin !== '') {
             $owner->WorkerPinLookup = PinHasher::singleton()->lookup($pin);
         } elseif ($owner->getField('RemoveWorkerPin')) {
             $owner->WorkerPinLookup = null;

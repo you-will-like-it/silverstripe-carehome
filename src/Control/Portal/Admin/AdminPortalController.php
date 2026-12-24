@@ -9,42 +9,45 @@ use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Control\HTTPResponse_Exception;
+use SilverStripe\Core\Injector\Injector;
+use SilverStripe\Core\Validation\ValidationResult;
 use SilverStripe\Model\ArrayData;
 use SilverStripe\Model\List\ArrayList;
 use SilverStripe\ORM\FieldType\DBField;
 use SilverStripe\ORM\FieldType\DBHTMLText;
+use SilverStripe\Security\IdentityStore;
 use SilverStripe\Security\Member;
+use SilverStripe\Security\MemberAuthenticator\MemberAuthenticator;
+use SilverStripe\Security\Security;
 use YouWillLikeIT\CareHome\Control\Portal\AbstractPortalController;
 use YouWillLikeIT\CareHome\Control\Portal\AreaLinks;
 use YouWillLikeIT\CareHome\Security\CareHomePermissions;
-use YouWillLikeIT\CareHome\Security\PortalAuthenticator;
+use YouWillLikeIT\CareHome\Model\Audit\AuditLogEntry;
 use YouWillLikeIT\CareHome\Service\AuditContext;
+use YouWillLikeIT\CareHome\Service\AuditLogger;
 
 /**
- * Frontend administration: /portal/admin.
+ * Frontend administration: /uprava (url_segment configurable).
  *
- * Access = PIN login + password step-up (once, lapses after inactivity) + per-section permission:
- * CAREHOME_ADMIN (residents, facility, menu, templates, users), CAREHOME_REPORTS (reports),
- * CAREHOME_AUDIT (audit log). Sections are configurable, so add-on modules can register their own.
+ * Sign-in with e-mail + password through the regular Silverstripe authenticator (same session,
+ * lockout and login-attempt rules as the CMS); PINs are for workers only. Sections are shown per
+ * permission: CAREHOME_ADMIN (residents, facility, menu, templates, users), CAREHOME_REPORTS
+ * (reports), CAREHOME_AUDIT (audit log). Sections are configurable for add-on modules.
  */
 class AdminPortalController extends AbstractPortalController
 {
-    private static string $url_segment = 'portal/admin';
+    private static string $url_segment = 'uprava';
 
     private static array $allowed_actions = [
         'index',
         'login',
         'logout',
-        'elevate',
-        'lock',
         'section',
     ];
 
     private static array $url_handlers = [
         'login' => 'login',
         'logout' => 'logout',
-        'elevate' => 'elevate',
-        'lock' => 'lock',
         '$Section!/$SectionAction/$ID/$OtherID' => 'section',
     ];
 
@@ -63,6 +66,8 @@ class AdminPortalController extends AbstractPortalController
         'audit' => Section\AuditSection::class,
     ];
 
+    private const string LAST_EMAIL_KEY = 'CareHomeAdminLastEmail';
+
     private ?Member $admin = null;
 
     private bool $adminResolved = false;
@@ -79,7 +84,7 @@ class AdminPortalController extends AbstractPortalController
 
     protected function auditChannel(): string
     {
-        return AuditContext::CHANNEL_PORTAL;
+        return AuditContext::CHANNEL_ADMIN;
     }
 
     public function Link($action = null): string
@@ -88,18 +93,20 @@ class AdminPortalController extends AbstractPortalController
     }
 
     /**
-     * PIN-signed-in member with at least one administration permission.
+     * Member signed in with e-mail + password who holds at least one administration permission.
      */
     public function currentWorker(): ?Member
     {
         if (!$this->adminResolved) {
-            $this->admin = PortalAuthenticator::singleton()->currentAdmin($this->getRequest());
+            $member = Security::getCurrentUser();
+            $this->admin = $member && CareHomePermissions::hasAnyAdminArea($member) ? $member : null;
             $this->adminResolved = true;
         }
 
         return $this->admin;
     }
 
+    /** Logout here ends the whole session (CMS included), so the header shows it. */
     public function IsCmsSession(): bool
     {
         return false;
@@ -135,54 +142,57 @@ class AdminPortalController extends AbstractPortalController
     public function login(HTTPRequest $request): HTTPResponse
     {
         $this->requirePostToken($request, $this->Link());
-        $result = PortalAuthenticator::singleton()->attempt(
-            $request,
-            (string) $request->postVar('pin'),
-            AreaLinks::codesStartingWith(CareHomePermissions::ADMIN)
-        );
-        if ($result['error']) {
-            $this->addFlash('error', $result['error']);
+        $back = (string) $request->postVar('BackURL');
+
+        /** @var MemberAuthenticator $authenticator */
+        $authenticator = Injector::inst()->get(MemberAuthenticator::class);
+        $result = ValidationResult::create();
+        $member = $authenticator->authenticate([
+            'Email' => (string) $request->postVar('Email'),
+            'Password' => (string) $request->postVar('Password'),
+        ], $request, $result);
+
+        if (!$member || !$result->isValid()) {
+            AuditLogger::singleton()->logEvent(
+                AuditLogEntry::ACTION_LOGIN_FAILED,
+                _t(__CLASS__ . '.AUDIT_FAILED', 'Neuspjela prijava (uprava)'),
+                $member,
+                ['email' => mb_substr((string) $request->postVar('Email'), 0, 100)]
+            );
+            $messages = array_column($result->getMessages(), 'message');
+            $this->addFlash('error', $messages ? implode(' ', $messages) : _t(__CLASS__ . '.WRONG', 'Pogrešan e-mail ili lozinka.'));
+            $request->getSession()->set(self::LAST_EMAIL_KEY, mb_substr((string) $request->postVar('Email'), 0, 254));
+
+            return $this->redirect($this->Link() . ($this->isLocalAdminUrl($back) ? '?BackURL=' . rawurlencode($back) : ''));
+        }
+
+        if (!CareHomePermissions::hasAnyAdminArea($member)) {
+            $this->addFlash('error', _t(__CLASS__ . '.NO_RIGHTS', 'Ovaj nalog nema administrativna prava. Radnici se prijavljuju PIN-om na portalu.'));
 
             return $this->redirect($this->Link());
         }
 
-        return $this->redirect(AreaLinks::forCode($result['area']));
+        Injector::inst()->get(IdentityStore::class)->logIn($member, false, $request);
+        $request->getSession()->clear(self::LAST_EMAIL_KEY);
+        AuditLogger::singleton()->logEvent(
+            AuditLogEntry::ACTION_LOGIN,
+            _t(__CLASS__ . '.AUDIT_LOGIN', 'Prijava (uprava)'),
+            $member
+        );
+
+        return $this->redirect($this->isLocalAdminUrl($back) ? $back : $this->Link());
     }
 
     public function logout(HTTPRequest $request): HTTPResponse
     {
         $this->requirePostToken($request, $this->Link());
-        PortalAuthenticator::singleton()->logout($request, $this->currentWorker(), $this->permissionCode());
+        $member = Security::getCurrentUser();
+        if ($member) {
+            AuditLogger::singleton()->logEvent(AuditLogEntry::ACTION_LOGOUT, _t(__CLASS__ . '.AUDIT_LOGOUT', 'Odjava (uprava)'), $member);
+        }
+        Injector::inst()->get(IdentityStore::class)->logOut($request);
 
         return $this->redirect($this->Link());
-    }
-
-    public function elevate(HTTPRequest $request): HTTPResponse
-    {
-        $this->requirePostToken($request, $this->Link());
-        $member = $this->currentWorker();
-        if (!$member) {
-            return $this->redirect($this->Link());
-        }
-        $error = PortalAuthenticator::singleton()->elevate($request, $member, (string) $request->postVar('password'));
-        if ($error !== null) {
-            $this->addFlash('error', $error);
-
-            return $this->redirect($this->Link());
-        }
-
-        $back = (string) $request->postVar('back');
-
-        return $this->redirect($this->isLocalAdminUrl($back) ? $back : $this->Link());
-    }
-
-    /** Ends the password step-up but keeps the PIN session (back to the worker portal). */
-    public function lock(HTTPRequest $request): HTTPResponse
-    {
-        $this->requirePostToken($request, $this->Link());
-        PortalAuthenticator::singleton()->dropElevation($request);
-
-        return $this->redirect(AreaLinks::forCode(CareHomePermissions::PORTAL));
     }
 
     /* --------------------------------------------------------- sections */
@@ -219,26 +229,33 @@ class AdminPortalController extends AbstractPortalController
     }
 
     /**
-     * Null = may continue. Otherwise the login page, the password step-up page or a redirect.
+     * Null = may continue. Otherwise the e-mail/password login page or a notice.
      */
     private function gate(HTTPRequest $request): HTTPResponse|DBHTMLText|null
     {
-        $member = $this->currentWorker();
-        if (!$member) {
-            return $this->renderPage('YouWillLikeIT\\CareHome\\Portal\\Login', [
-                'Title' => _t(__CLASS__ . '.LOGIN_TITLE', 'Administracija – prijava'),
-                'LoginAction' => $this->Link('login'),
-            ]);
-        }
-        if (!PortalAuthenticator::singleton()->isElevated($request, $member)) {
-            return $this->renderPage('YouWillLikeIT\\CareHome\\Portal\\Admin\\Elevate', [
-                'Title' => _t(__CLASS__ . '.ELEVATE_TITLE', 'Potvrda lozinkom'),
-                'ElevateAction' => $this->Link('elevate'),
-                'Back' => $request->getURL(true) ? Director::baseURL() . ltrim($request->getURL(true), '/') : '',
-            ]);
+        if ($this->currentWorker()) {
+            return null;
         }
 
-        return null;
+        $signedIn = Security::getCurrentUser();
+        $back = $request->getVar('BackURL');
+        if (!is_string($back) || !$this->isLocalAdminUrl($back)) {
+            $url = (string) $request->getURL(true);
+            $back = $url !== '' && $url !== trim((string) static::config()->get('url_segment'), '/')
+                ? Director::baseURL() . ltrim($url, '/')
+                : '';
+        }
+
+        return $this->renderPage('YouWillLikeIT\\CareHome\\Portal\\Admin\\Login', [
+            'Title' => _t(__CLASS__ . '.LOGIN_TITLE', 'Uprava – prijava'),
+            'LoginAction' => $this->Link('login'),
+            'BackURL' => $back,
+            'LastEmail' => (string) $request->getSession()->get(self::LAST_EMAIL_KEY),
+            // signed in (e.g. CMS) but without any administration permission
+            'SignedInWithoutRights' => $signedIn !== null,
+            'SignedInName' => $signedIn?->getName(),
+            'WorkerLink' => AreaLinks::forCode(CareHomePermissions::PORTAL),
+        ]);
     }
 
     /** @return array<string,AdminSection> */
@@ -312,7 +329,9 @@ class AdminPortalController extends AbstractPortalController
 
     public function WorkerPortalLink(): ?string
     {
-        return CareHomePermissions::check(CareHomePermissions::PORTAL, $this->currentWorker())
+        $member = $this->currentWorker();
+
+        return $member && CareHomePermissions::check(CareHomePermissions::PORTAL, $member)
             ? AreaLinks::forCode(CareHomePermissions::PORTAL)
             : null;
     }
@@ -350,11 +369,12 @@ class AdminPortalController extends AbstractPortalController
         $this->flash($type, $message);
     }
 
-    private function isLocalAdminUrl(string $url): bool
+    /** Only paths inside this site (used for BackURL after login, also from report/QR pages). */
+    public function isLocalAdminUrl(string $url): bool
     {
-        $base = $this->Link();
+        $base = Director::baseURL();
 
-        // only paths inside the admin area: no scheme/host tricks, no protocol-relative or backslash paths
+        // only site-relative paths: no scheme/host, no protocol-relative or backslash tricks
         return $url !== ''
             && str_starts_with($url, $base)
             && !preg_match('#//|\\\\|[\r\n]#', substr($url, 1));

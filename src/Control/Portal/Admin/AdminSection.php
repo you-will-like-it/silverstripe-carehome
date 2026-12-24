@@ -14,7 +14,7 @@ use YouWillLikeIT\CareHome\Service\Clock;
 
 /**
  * One area of the frontend administration (residents, facility, ...).
- * Routed as /portal/admin/{key}/{action}/{id}/{other}. Only methods listed in allowedActions()
+ * Routed as /uprava/{key}/{action}/{id}/{other}. Only methods listed in allowedActions()
  * are reachable; POST-only actions must call requirePost().
  */
 abstract class AdminSection

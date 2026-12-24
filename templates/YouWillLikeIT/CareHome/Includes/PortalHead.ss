@@ -24,14 +24,6 @@
         <% if $WorkerPortalLink %>
         <a href="$WorkerPortalLink" class="rounded-lg bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20"><%t CareHomePortal.PORTAL_LINK "Portal" %></a>
         <% end_if %>
-        <% if $AdminHomeLink && $AdminNav %>
-        <form method="post" action="$Link('lock')">
-            <input type="hidden" name="$SecurityTokenName" value="$SecurityTokenValue">
-            <button type="submit" class="rounded-lg bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20" title="<%t CareHomePortal.LOCK_HINT "Zaključava administraciju; PIN prijava ostaje" %>">
-                <%t CareHomePortal.LOCK "Zaključaj" %>
-            </button>
-        </form>
-        <% end_if %>
         <% if not $IsCmsSession %>
         <form method="post" action="$Link('logout')">
             <input type="hidden" name="$SecurityTokenName" value="$SecurityTokenValue">

@@ -274,7 +274,8 @@ class DemoSeeder
             'senad' => ['Senad', 'Mujić', MemberCareExtension::ROLE_CAREWORKER, '4702', ['A1', 'A2', 'B0']],
             'lejla' => ['Lejla', 'Đurić', MemberCareExtension::ROLE_CAREWORKER, '6914', ['B0']],
             'jasmina' => ['Jasmina', 'Kurtović', MemberCareExtension::ROLE_KITCHEN, '5813', []],
-            'admin' => ['Demo', 'Administrator', MemberCareExtension::ROLE_ADMIN, '7924', []],
+            // administrators have no PIN: e-mail + password at /uprava
+            'admin' => ['Demo', 'Administrator', MemberCareExtension::ROLE_ADMIN, '', []],
         ];
 
         $hasher = PinHasher::singleton();
@@ -296,7 +297,7 @@ class DemoSeeder
             $member->PortalEnabled = true;
 
             $pinSet = false;
-            if ($pinsEnabled) {
+            if ($pinsEnabled && $pin !== '') {
                 $taken = Member::get()->filter('WorkerPinLookup', $hasher->lookup($pin))->exists();
                 if ($taken) {
                     $this->log[] = "UPOZORENJE: PIN $pin već koristi postojeći korisnik – $first $last nema PIN.";
@@ -313,7 +314,7 @@ class DemoSeeder
             }
             $this->workers[$key] = $member;
 
-            // administrators also need a password for the frontend administration (step-up)
+            // administrators sign in at /uprava with e-mail + password
             $password = '';
             if ($role === MemberCareExtension::ROLE_ADMIN) {
                 $password = self::demoPassword();
@@ -328,7 +329,7 @@ class DemoSeeder
                 "$first $last",
                 MemberCareExtension::roleOptions()[$role],
                 $pinSet ? $pin : '—',
-                $password !== '' ? '   lozinka ' . $password : ''
+                $password !== '' ? '   e-mail ' . $member->Email . ' / lozinka ' . $password : ''
             );
         }
         $this->log[] = 'Radnici:';

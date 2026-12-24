@@ -8,18 +8,16 @@ use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Cache\RateLimiter;
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Injector\Injectable;
-use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Security\Member;
-use SilverStripe\Security\MemberAuthenticator\MemberAuthenticator;
 use YouWillLikeIT\CareHome\Model\Audit\AuditLogEntry;
 use YouWillLikeIT\CareHome\Service\AuditLogger;
 
 /**
- * PIN login for /portal, /kuhinja and /portal/admin, plus a password step-up for administration.
+ * PIN login for workers: /portal and /kuhinja.
  *
  * - Separate session namespace: a PIN login never creates a CMS session.
- * - Administration additionally requires the member's Silverstripe password once per session
- *   ("elevation"); it lapses after admin_idle_timeout without admin activity.
+ * - Accounts with administration rights never sign in with a PIN; they use e-mail + password
+ *   at /uprava (same session as the CMS).
  * - Rate limited per client IP (LAN devices have distinct IPs).
  * - Session id regenerated on login (fixation), idle timeout + absolute lifetime.
  */
@@ -31,7 +29,6 @@ class PortalAuthenticator
     /** One session slot per area (portal / kitchen / admin codes), so all can be used in the same browser. */
     private const string SESSION_PREFIX = 'CareHomePortal_';
 
-    private const string ELEVATION_KEY = 'CareHomePortalElevated';
 
     /** Failed attempts allowed per IP within lockout_seconds. */
     private static int $max_attempts = 8;
@@ -44,8 +41,6 @@ class PortalAuthenticator
     /** Hard session lifetime (longest shift + margin). */
     private static int $absolute_lifetime = 50400;
 
-    /** Administration needs the password again after this many seconds without admin activity. */
-    private static int $admin_idle_timeout = 1800;
 
     public function __construct(
         private readonly PinHasher $hasher,
@@ -90,6 +85,7 @@ class PortalAuthenticator
             !$member => 'unknown_pin',
             !$member->PortalEnabled => 'portal_disabled',
             $member->isLockedOut() => 'locked_out',
+            CareHomePermissions::usesPasswordLogin($member) => 'admin_account',
             $granted === [] => 'missing_permission',
             default => null,
         };
@@ -150,7 +146,11 @@ class PortalAuthenticator
         /** @var Member|null $member */
         $member = Member::get()->byID((int) $data['memberID']);
         // PIN removed, PIN login disabled or access to this area revoked after login → session is void
-        if (!$member || !$member->isPortalWorker() || !CareHomePermissions::check($permissionCode, $member)) {
+        if (!$member
+            || !$member->isPortalWorker()
+            || CareHomePermissions::usesPasswordLogin($member)
+            || !CareHomePermissions::check($permissionCode, $member)
+        ) {
             $session->clear(self::sessionKey($permissionCode));
 
             return null;
@@ -176,104 +176,7 @@ class PortalAuthenticator
         foreach (array_unique([...CareHomePermissions::PIN_AREAS, $permissionCode]) as $code) {
             $session->clear(self::sessionKey($code));
         }
-        $session->clear(self::ELEVATION_KEY);
         $session->regenerateSessionId();
-    }
-
-    /**
-     * Worker signed in (PIN) with at least one administration permission.
-     */
-    public function currentAdmin(HTTPRequest $request): ?Member
-    {
-        foreach (CareHomePermissions::ADMIN_AREAS as $code) {
-            if ($member = $this->currentWorker($request, $code)) {
-                return $member;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Password step-up still valid for this member? Touches the idle timer.
-     */
-    public function isElevated(HTTPRequest $request, Member $member): bool
-    {
-        $session = $request->getSession();
-        $data = $session->get(self::ELEVATION_KEY);
-        if (!is_array($data) || (int) ($data['memberID'] ?? 0) !== (int) $member->ID) {
-            return false;
-        }
-        if (time() - (int) ($data['lastSeen'] ?? 0) > (int) static::config()->get('admin_idle_timeout')) {
-            $session->clear(self::ELEVATION_KEY);
-
-            return false;
-        }
-        $data['lastSeen'] = time();
-        $session->set(self::ELEVATION_KEY, $data);
-
-        return true;
-    }
-
-    /**
-     * Confirms the member's Silverstripe password. Returns an error message or null on success.
-     */
-    public function elevate(HTTPRequest $request, Member $member, string $password): ?string
-    {
-        $limiter = $this->limiter($request);
-        if (!$limiter->canAccess()) {
-            return _t(
-                __CLASS__ . '.LOCKED',
-                'Previše pokušaja. Pokušajte ponovo za {minutes} min.',
-                ['minutes' => max(1, (int) ceil($limiter->getTimeToReset() / 60))]
-            );
-        }
-
-        /** @var MemberAuthenticator $authenticator */
-        $authenticator = Injector::inst()->get(MemberAuthenticator::class);
-        $result = $authenticator->checkPassword($member, $password);
-        if (!$result->isValid()) {
-            $limiter->hit();
-            $member->registerFailedLogin();
-            $this->auditLogger->logEvent(
-                AuditLogEntry::ACTION_LOGIN_FAILED,
-                _t(__CLASS__ . '.AUDIT_ELEVATE_FAILED', 'Neuspjela potvrda lozinkom (administracija)'),
-                $member,
-                ['reason' => $member->isLockedOut() ? 'locked_out' : 'wrong_password']
-            );
-
-            return $member->isLockedOut()
-                ? _t(__CLASS__ . '.ACCOUNT_LOCKED', 'Nalog je privremeno zaključan zbog previše pogrešnih lozinki.')
-                : _t(__CLASS__ . '.WRONG_PASSWORD', 'Pogrešna lozinka. Ako lozinku nemate, postavlja je administrator.');
-        }
-
-        $limiter->clearAttempts();
-        $session = $request->getSession();
-        $session->regenerateSessionId();
-        $session->set(self::ELEVATION_KEY, ['memberID' => (int) $member->ID, 'at' => time(), 'lastSeen' => time()]);
-        $this->auditLogger->logEvent(
-            AuditLogEntry::ACTION_LOGIN,
-            _t(__CLASS__ . '.AUDIT_ELEVATE', 'Potvrda lozinkom (administracija)'),
-            $member
-        );
-
-        return null;
-    }
-
-    /**
-     * Member allowed to use an admin-only page (PDF report, QR print) from the frontend:
-     * PIN session with $permissionCode + valid password step-up.
-     */
-    public function elevatedMember(HTTPRequest $request, string $permissionCode): ?Member
-    {
-        $member = $this->currentWorker($request, $permissionCode);
-
-        return $member && $this->isElevated($request, $member) ? $member : null;
-    }
-
-    public function dropElevation(HTTPRequest $request): void
-    {
-        $request->getSession()->clear(self::ELEVATION_KEY);
     }
 
     private static function sessionKey(string $permissionCode): string

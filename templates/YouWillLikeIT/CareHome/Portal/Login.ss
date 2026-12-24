@@ -39,6 +39,10 @@
             <%t CareHomePortal.LOGIN "Prijava" %>
         </button>
     </form>
+    <p class="mt-4 text-center text-sm text-slate-600">
+        <%t CareHomePortal.ADMIN_HINT "Administratori:" %>
+        <a href="$AdminLoginLink" class="font-semibold text-brand-700 underline underline-offset-4"><%t CareHomePortal.ADMIN_LOGIN "prijava e-mailom" %></a>
+    </p>
     <noscript><p class="mt-4 text-center text-rose-700"><%t CareHomePortal.NOJS "Za prijavu je potreban JavaScript." %></p></noscript>
 </div>
 <% include YouWillLikeIT\\CareHome\\PortalFoot %>
